@@ -898,6 +898,22 @@ rm -rf "$B4G"
     && ok "acg_mrid: no-regresión A-04 — 'glab mr merge --yes 9' (flag intermedio) → 9" || bad "acg_mrid: regresión A-04 — no toleró el flag intermedio"
   [ "$(acg_mrid 'glab mr merge 42 --squash')" = 42 ] \
     && ok "acg_mrid: comando simple 'glab mr merge 42 --squash' → 42 (sin regresión)" || bad "acg_mrid: el comando simple se rompió"
+  # FP 2026-11-27 (MR 61 de saeWebapi): un --squash-message de VARIAS líneas con un número suelto («hasta 5 min»).
+  # El despoja por línea no lo quitaba → el 5 contaba como 2.º id → acg_mrid vacío → «no pude confirmar el destino».
+  _m=$(printf 'glab mr merge 61 -R o/r --squash --squash-message "fix(cache): titulo\n\nno se veia hasta 5 min (2026-11-16).\n\nMR: !61"')
+  [ "$(acg_mrid "$(acg_despoja_comillas "$_m")")" = 61 ] \
+    && ok "acg_mrid: mensaje de varias líneas con números sueltos → 61 (los números del mensaje no son ids)" || bad "acg_mrid: el mensaje de varias líneas volvió irresoluble el id (FP del MR 61)"
+  # La otra dirección: lo que va FUERA de comillas se sigue viendo aunque el mensaje tenga varias líneas y apóstrofos.
+  _m=$(printf 'git commit -m "linea 1\nit'"'"'s ok\nlinea 3" && git push origin develop')
+  case "$(acg_despoja_comillas "$_m")" in
+    *"git push origin develop"*) ok "despoja: un apóstrofo dentro de un mensaje de varias líneas NO esconde el push que sigue" ;;
+    *) bad "despoja: el push de después del mensaje desapareció (el despoja se tragó comando real)" ;;
+  esac
+  _m=$(printf 'echo "sin cerrar && git push origin develop')
+  case "$(acg_despoja_comillas "$_m")" in
+    *"git push origin develop"*) ok "despoja: comillas SIN cerrar → no se traga el resto (fail-safe)" ;;
+    *) bad "despoja: con comillas sin cerrar se tragó el resto del comando" ;;
+  esac
   # A4 (auditoría 2026-11-09): el id es un POSICIONAL, no el VALOR de un flag. Antes tomaba el 1er entero tras
   # `pr merge` → `gh pr merge -t 7 8` daba 7 (valor de --subject). Estos FALLAN contra c500d6ed.
   [ "$(acg_mrid 'gh pr merge -t 7 8 --squash --delete-branch')" = 8 ] \
@@ -1043,7 +1059,7 @@ done
 # rechaza INEQUÍVOCAMENTE ("unexpected token `then'"). (Antes quitaba el `)` de un `$(…)`, cuyo efecto de
 # sintaxis depende del BALANCE global de paréntesis del archivo → se re-equilibraba si otra función agregaba un
 # `case … )` y el setup dejaba de romper la lib — frágil ante cualquier edición de la lib, p. ej. acg_dir_opaco.)
-perl -0pi -e "s/acg_despoja_comillas\(\) \{ printf/acg_despoja_comillas() { then printf/" "$C1SB/hooks/analizar-comando-git.sh"
+perl -0pi -e "s/acg_despoja_comillas\(\) \{\n/acg_despoja_comillas() { then\n/" "$C1SB/hooks/analizar-comando-git.sh"
 bash -n "$C1SB/hooks/analizar-comando-git.sh" >/dev/null 2>&1 \
   && bad "CRÍTICO-1 (setup): la inyección de sintaxis no rompió la lib — el test no prueba nada" \
   || ok "CRÍTICO-1 (setup): lib con error de sintaxis REAL confirmada (bash -n falla) — arranca la prueba"

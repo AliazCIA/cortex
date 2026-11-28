@@ -89,7 +89,40 @@ acg_segmentos_ejecutables() {   # $1=cmd → texto con heredocs resueltos + comi
 # Quita literales entre comillas simples o dobles → un "git push a develop" dentro de un mensaje de
 # commit / dato de un grep / doc NO dispara los guards (Fix #2 · H13), PERO ya no a ciegas: primero pasa
 # por acg_segmentos_ejecutables (arriba), que resuelve heredocs y reinyecta lo que un ejecutor SÍ corre.
-acg_despoja_comillas() { printf '%s' "$(acg_segmentos_ejecutables "$1")" | sed "s/'[^']*'//g; s/\"[^\"]*\"//g"; }
+# Recorre el texto COMPLETO con el estado de comillas del shell (simple / doble / fuera), así un literal de VARIAS
+# líneas (un --squash-message con párrafos) se quita entero: el sed por línea lo dejaba y sus números sueltos se
+# volvían «ids» de MR → acg_mrid irresoluble → FP del merge-develop-guard (corpus 2026-11-27, MR 61 de saeWebapi).
+# Con comillas SIN cerrar se cae al sed por línea de siempre (fail-safe: no se traga el resto del comando).
+# Prueba: test-brain.sh «acg_mrid: mensaje de varias líneas».
+acg_despoja_comillas() {
+  local t out
+  t=$(acg_segmentos_ejecutables "$1")
+  if out=$(printf '%s' "$t" | awk -v sq="'" -v dq='"' '
+    { buf = (NR > 1) ? buf "\n" $0 : $0 }
+    END {
+      n = length(buf); st = 0; o = ""
+      for (i = 1; i <= n; i++) {
+        c = substr(buf, i, 1)
+        if (st == 0) {
+          if (c == "\\") { o = o c substr(buf, i + 1, 1); i++; continue }
+          if (c == sq) { st = 1; continue }
+          if (c == dq) { st = 2; continue }
+          o = o c
+        } else if (st == 1) {
+          if (c == sq) st = 0
+        } else {
+          if (c == "\\") { i++; continue }
+          if (c == dq) st = 0
+        }
+      }
+      if (st != 0) exit 2
+      printf "%s", o
+    }'); then
+    printf '%s' "$out"
+  else
+    printf '%s' "$t" | sed "s/'[^']*'//g; s/\"[^\"]*\"//g"
+  fi
+}
 # Como acg_despoja_comillas, pero deja la marca _Q_ en lugar del texto entrecomillado: para contar posicionales,
 # un `-o 'a;b'` o un `origin "feat/x"` conserva su token (vaciarlo hacía que `-o` se comiera el remoto).
 acg_comillas_a_marca() { printf '%s' "$(acg_segmentos_ejecutables "$1")" | sed "s/'[^']*'/_Q_/g; s/\"[^\"]*\"/_Q_/g"; }
